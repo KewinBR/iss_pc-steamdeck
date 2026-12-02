@@ -18,6 +18,7 @@
 #include <chrono>
 #include <thread>
 #include <cmath>
+#include <cstdlib>
 #ifndef ISS_TROPHY_BACKEND_TEST
 #include <SDL3/SDL.h>
 #endif
@@ -303,42 +304,104 @@ void PlayTrophySound(){
     }).detach();
 }
 double NowSeconds(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
-constexpr double PopIn=0.35,PopHold=5.2,PopOut=0.45;
 }
 bool TlgTrophiesToastActive(){std::lock_guard guard(popLock);return !pops.empty();}
+// steam-deck: the notice is the one every Deckport port uses (item 19 of the ports checklist, the same measures as the
+// Mario Wonder runtime's overlay_conquistas.cpp): a dark card that rises from the bottom-right corner, a medal with a
+// star and a sweep of light that passes once, "Achievement unlocked" and the trophy's name, six seconds each, one at
+// a time. The trophy's own picture is not used here (the menus show it).
+namespace {
+constexpr double DeckToastSeconds = 6.0;
+bool DeckToastPortuguese(){const char* l=std::getenv("TLG_UI_LANG");return l&&l[0]=='p'&&l[1]=='t';}
+float DeckSmooth(float t){t=std::clamp(t,0.0f,1.0f);return t*t*(3.0f-2.0f*t);}
+ImU32 DeckFade(ImU32 c,float a){const int alpha=int(float((c>>IM_COL32_A_SHIFT)&0xFF)*std::clamp(a,0.0f,1.0f));return (c&~IM_COL32_A_MASK)|(ImU32(alpha)<<IM_COL32_A_SHIFT);}
+void DeckStar(ImDrawList* dl,ImVec2 c,float r,ImU32 col){
+    ImVec2 p[10];
+    for(int i=0;i<10;++i){const float a=-1.5707964f+float(i)*0.6283185f;const float rr=i%2?r*0.45f:r;p[i]=ImVec2(c.x+std::cos(a)*rr,c.y+std::sin(a)*rr);}
+    for(int i=0;i<10;i+=2){dl->AddTriangleFilled(c,p[i],p[(i+1)%10],col);dl->AddTriangleFilled(c,p[(i+9)%10],p[i],col);}
+}
+}
 void TlgTrophiesToast(float scale){
-    int id;double t;bool first=false;
+    (void)scale;
+    int id;double age;bool first=false;
     {
         std::lock_guard guard(popLock);if(pops.empty())return;
         auto& p=pops.front();double now=NowSeconds();
         if(p.start<0){p.start=now;first=true;}
-        t=now-p.start;id=p.id;
-        if(t>PopIn+PopHold+PopOut){pops.pop_front();return;}
+        age=now-p.start;id=p.id;
+        if(age>DeckToastSeconds){pops.pop_front();return;}
     }
     if(first)PlayTrophySound();
     bool fl;{std::lock_guard guard(lock);fl=firstLight;if(!ready)return;}
     const auto* text=IssTrophies::TextForTrophy(fl,id);
-    // Slides in from the right edge and fades; out the same way.
-    float a=t<PopIn?float(t/PopIn):(t>PopIn+PopHold?float(1.0-(t-PopIn-PopHold)/PopOut):1.0f);
-    a=std::clamp(a,0.0f,1.0f);float ease=1.0f-(1.0f-a)*(1.0f-a);
-    const ImGuiViewport* vp=ImGui::GetMainViewport();
-    const float w=440.0f*scale,h=96.0f*scale,pad=24.0f*scale,icon=72.0f*scale,r=12.0f*scale;
-    const float x1=vp->WorkPos.x+vp->WorkSize.x-pad+(1.0f-ease)*(w*0.35f),x0=x1-w,y0=vp->WorkPos.y+pad,y1=y0+h;
-    auto* dl=ImGui::GetForegroundDrawList();
-    auto col=[&](int R,int G,int B,float A){return IM_COL32(R,G,B,int(std::clamp(A*a,0.0f,1.0f)*255));};
-    dl->AddRectFilled(ImVec2(x0,y0),ImVec2(x1,y1),col(14,14,18,0.92f),r);
-    dl->AddRect(ImVec2(x0,y0),ImVec2(x1,y1),col(238,191,76,0.85f),r,0,1.5f*scale);
-    const float ix=x0+12.0f*scale,iy=y0+(h-icon)/2;
-    if(id>=0&&id<int(textures.size())&&textures[size_t(id)])
-        dl->AddImageRounded(textures[size_t(id)]->GetTexRef(),ImVec2(ix,iy),ImVec2(ix+icon,iy+icon),ImVec2(0,0),ImVec2(1,1),col(255,255,255,1.0f),6.0f*scale);
-    dl->AddRect(ImVec2(ix,iy),ImVec2(ix+icon,iy+icon),col(238,191,76,0.9f),6.0f*scale,0,1.5f*scale);
-    const float tx=ix+icon+14.0f*scale;
+    const float t=float(age);
+    const float in=DeckSmooth(t/0.35f);
+    const float out=t>float(DeckToastSeconds)-0.45f?1.0f-DeckSmooth((t-(float(DeckToastSeconds)-0.45f))/0.45f):1.0f;
+    const float a=std::min(in,out);
+    const ImVec2 ds=ImGui::GetIO().DisplaySize;
+    // a little bigger than the menu's scale (it is read at a glance, mid-game)
+    const float k=std::clamp(ds.y/1080.0f*1.2f,0.6f,3.0f),fs=ImGui::GetFontSize()*1.2f;
+    ImDrawList* dl=ImGui::GetForegroundDrawList();
+    const float w=430*k,h=96*k,m=24*k;
+    const float drop=(1.0f-a)*26*k;
+    const ImVec2 p0(ds.x-m-w,ds.y-m-h+drop),p1(ds.x-m,ds.y-m+drop);
+    const ImU32 top=DeckFade(IM_COL32(42,49,61,250),a),bottom=DeckFade(IM_COL32(23,27,34,250),a);
+    dl->AddRectFilled(ImVec2(p0.x+3*k,p0.y+5*k),ImVec2(p1.x+3*k,p1.y+5*k),DeckFade(IM_COL32(0,0,0,90),a),10*k);
+    dl->AddRectFilledMultiColor(p0,p1,top,top,bottom,bottom);
+    dl->AddRect(p0,p1,DeckFade(IM_COL32(255,255,255,22),a),10*k,0,1.0f*k);
+    // the medal (the port's yellow), the platinum one white
+    const float s=h-20*k;
+    const ImVec2 i0(p0.x+10*k,p0.y+10*k),i1(i0.x+s,i0.y+s);
+    dl->AddRectFilled(i0,i1,DeckFade(IM_COL32(18,21,27,255),a),8*k);
+    const ImVec2 c((i0.x+i1.x)*0.5f,(i0.y+i1.y)*0.5f);
+    const float pop=1.0f+0.12f*std::sin(std::clamp((t-0.25f)/0.35f,0.0f,1.0f)*3.1415927f);
+    const float r=s*0.36f*pop;
+    dl->AddCircleFilled(c,r,DeckFade(id==0?IM_COL32(214,222,232,255):IM_COL32(242,183,30,255),a),40);
+    dl->AddCircle(c,r,DeckFade(IM_COL32(255,255,255,150),a),40,2.0f*k);
+    DeckStar(dl,c,r*0.62f,DeckFade(IM_COL32(255,255,255,235),a));
+    const float sweep=std::clamp((t-0.5f)/0.7f,0.0f,1.0f);
+    if(sweep>0.0f&&sweep<1.0f){
+        dl->PushClipRect(i0,i1,true);
+        const float x=i0.x-s*0.5f+sweep*s*2.0f;
+        const ImU32 clear=IM_COL32(255,255,255,0),lit=DeckFade(IM_COL32(255,255,255,110),a);
+        dl->AddRectFilledMultiColor(ImVec2(x-s*0.25f,i0.y),ImVec2(x,i1.y),clear,lit,lit,clear);
+        dl->AddRectFilledMultiColor(ImVec2(x,i0.y),ImVec2(x+s*0.25f,i1.y),lit,clear,clear,lit);
+        dl->PopClipRect();
+    }
+    // the words
+    const bool pt=DeckToastPortuguese();
+    const float tx=i1.x+14*k,tw=p1.x-tx-12*k;
     ImFont* font=ImGui::GetFont();
-    dl->AddText(font,17.0f*scale,ImVec2(tx,y0+20.0f*scale),col(238,191,76,1.0f),id==0?"Platinum trophy earned":"You earned a trophy");
-    std::string name=text?std::string(text->name):"Trophy "+std::to_string(id);
-    dl->PushClipRect(ImVec2(tx,y0),ImVec2(x1-12.0f*scale,y1),true);
-    dl->AddText(font,24.0f*scale,ImVec2(tx,y0+44.0f*scale),col(255,255,255,1.0f),name.c_str());
-    dl->PopClipRect();
+    const char* head=id==0?(pt?"Platina desbloqueada":"Platinum unlocked"):(pt?"Conquista desbloqueada":"Achievement unlocked");
+    dl->AddText(font,fs*0.78f,ImVec2(tx,p0.y+14*k),DeckFade(IM_COL32(160,172,188,255),a),head);
+    const std::string name=text?std::string(text->name):"Trophy "+std::to_string(id);
+    dl->AddText(font,fs*1.02f,ImVec2(tx,p0.y+36*k),DeckFade(IM_COL32(255,255,255,255),a),name.c_str(),nullptr,tw);
+    if(text&&!text->requirement.empty()){
+        const std::string req(text->requirement);
+        dl->PushClipRect(ImVec2(tx,p0.y),ImVec2(p1.x-12*k,p1.y-6*k),true);
+        dl->AddText(font,fs*0.72f,ImVec2(tx,p0.y+66*k),DeckFade(IM_COL32(160,172,188,255),a),req.c_str(),nullptr,tw);
+        dl->PopClipRect();
+    }
+}
+std::vector<TlgTrophyRow> TlgTrophiesRows(bool* available,std::string* why){
+    std::vector<TlgTrophyRow> rows;bool fl;int n;std::vector<int64_t> times;
+    {
+        std::lock_guard guard(lock);Init();*available=ready;if(why)*why=problem;
+        n=total;fl=firstLight;times.assign(size_t(n),-1);
+        const bool allSaves=perSave&&globalOk;
+        const auto& shown=perSave?(allSaves?global:saveSession.Current()):progress;
+        for(auto [id,time]:shown.earned)if(id>=0&&id<n)times[size_t(id)]=time;
+    }
+    if(!*available)return rows;
+    for(int id=0;id<n;id++){
+        const auto* text=IssTrophies::TextForTrophy(fl,id);
+        TlgTrophyRow r;
+        r.name=text?std::string(text->name):"Trophy "+std::to_string(id);
+        r.requirement=text?std::string(text->requirement):std::string();
+        r.earned=times[size_t(id)];
+        rows.push_back(std::move(r));
+    }
+    return rows;
 }
 void TlgTrophiesMenu(){
     std::vector<int64_t> times;std::set<int> recovered;std::string error,identity;bool available,bound=false,allSaves=false;

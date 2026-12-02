@@ -1547,8 +1547,8 @@ int sel = -1;
 float scroll = 0.0f, scroll_target = 0.0f;
 double tab_changed_at = -10.0, l1_at = -10.0, r1_at = -10.0, sel_changed_at = -10.0;
 int prev_tab = 0;
-std::array<std::array<double, 32>, 4> value_changed{}; // pop do valor, por aba e item
-std::array<std::array<double, 32>, 4> switch_changed{};
+std::array<std::array<double, 64>, 5> value_changed{}; // pop do valor, por aba e item (Conquistas: 48 troféus)
+std::array<std::array<double, 64>, 5> switch_changed{};
 
 float Ease(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -1701,6 +1701,49 @@ std::vector<Item> Build(int which) {
                         "Alguns grafites do minigame de spray ganham uma surpresa. Vale para os grafites carregados "
                         "depois da mudança; reinicie o jogo para garantir."),
                      nullptr, nullptr, 0, &s.easter_eggs});
+    } else if (which == 3) {
+        // steam-deck: os troféus do próprio jogo (48), lidos dos saves pelo upstream (tlg_trophies.cpp). Os textos
+        // ficam em `texts` enquanto os itens desta montagem existem (o menu remonta a lista a cada quadro).
+        static std::vector<std::string> texts;
+        texts.clear();
+        texts.reserve(256); // sem realocar: os ponteiros c_str() dos itens continuam valendo
+        bool available = false;
+        std::string problem;
+        const auto rows = TlgTrophiesRows(&available, &problem);
+        const auto keep = [&](std::string x) -> const char* { texts.push_back(std::move(x)); return texts.back().c_str(); };
+        if (!available) {
+            v.push_back({Kind::Section, TL("Achievements", "Conquistas")});
+            v.push_back({Kind::Fixed, TL("Unavailable", "Indisponível"),
+                         keep(problem.empty() ? TL("The trophies could not be read from this game's saves.",
+                                                   "Não deu pra ler os troféus dos saves deste jogo.")
+                                              : problem),
+                         nullptr, nullptr, 0, nullptr, ""});
+            return v;
+        }
+        int got = 0;
+        for (const auto& r : rows) got += r.earned >= 0;
+        char head[96];
+        std::snprintf(head, sizeof(head), pt ? "%d de %d desbloqueadas" : "%d of %d unlocked", got, int(rows.size()));
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool want = pass == 0;
+            if ((want && got == 0) || (!want && got == int(rows.size()))) continue;
+            v.push_back({Kind::Section, keep(want ? std::string(TL("Unlocked", "Desbloqueadas")) + "  ·  " + head
+                                                  : std::string(TL("Locked", "Bloqueadas")))});
+            for (const auto& r : rows) {
+                if ((r.earned >= 0) != want) continue;
+                std::string when;
+                if (r.earned > 0) {
+                    const std::time_t t = std::time_t(r.earned);
+                    char d[32];
+                    if (std::tm tmv{}; localtime_r(&t, &tmv)) std::strftime(d, sizeof(d), pt ? "%d/%m/%Y" : "%Y-%m-%d", &tmv);
+                    else d[0] = 0;
+                    when = d;
+                } else {
+                    when = want ? TL("Unlocked", "Desbloqueada") : TL("Locked", "Bloqueada");
+                }
+                v.push_back({Kind::Fixed, keep(r.name), keep(r.requirement), nullptr, nullptr, 0, nullptr, keep(when)});
+            }
+        }
     } else {
         v.push_back({Kind::Section, "Deckport"});
         v.push_back({Kind::Fixed, "Deckport",
@@ -1906,7 +1949,7 @@ void Draw() {
         closing_at = -1.0;
         // Testes: TLG_MENU_TAB=n abre o menu nessa aba (print do menu sem ninguem no controle).
         if (const char* p = std::getenv("TLG_MENU_TAB"); p && *p) {
-            tab = std::clamp(std::atoi(p), 0, 3);
+            tab = std::clamp(std::atoi(p), 0, 4);
             sel = -1;
         }
     }
@@ -1921,10 +1964,10 @@ void Draw() {
     const float fade = std::clamp((t - 0.15f) / 0.15f, 0.0f, 1.0f);
 
     // Entrada do teclado/controle.
-    static const char* const tab_names_pt[] = {"Gráficos", "Controle", "Extras", "Sobre"};
-    static const char* const tab_names_en[] = {"Graphics", "Controls", "Extras", "About"};
+    static const char* const tab_names_pt[] = {"Gráficos", "Controle", "Extras", "Conquistas", "Sobre"};
+    static const char* const tab_names_en[] = {"Graphics", "Controls", "Extras", "Achievements", "About"};
     const char* const* tab_names = pt ? tab_names_pt : tab_names_en;
-    constexpr int TabCount = 4;
+    constexpr int TabCount = 5;
     auto items = Build(tab);
     if (sel < 0 || sel >= int(items.size()) || items[sel].kind == Kind::Section) {
         sel = FirstSelectable(items);
