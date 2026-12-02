@@ -252,7 +252,6 @@ struct Rec {
     bool begun{};
     bool needs_reset{};
     u64 begun_ns{}; ///< steam-deck: quando o secundario comecou a ser gravado (TLG_PASSES_QUARANTINE_MS)
-    u64 exec_tick{}; ///< steam-deck: tick da ultima execucao do secundario (TLG_PASSES_RESET_CHECK)
     const Template* current{};
     vk::Pipeline bound_pipeline{};
     std::vector<std::shared_ptr<const Template>> templates; ///< unique, the first sets formats
@@ -1575,7 +1574,7 @@ static void Release(np::Segment& s) {
     g.instance->GetDevice().freeCommandBuffers(lane->pool, 1, &r->cmd);
     r->cmd = vk::CommandBuffer{};
     r->needs_reset = false;
-    r->exec_tick = 0;
+    r->exec_tick.store(0, std::memory_order_relaxed);
 }
 
 static bool Retired(const np::Segment& s) {
