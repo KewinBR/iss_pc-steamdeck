@@ -1728,7 +1728,7 @@ std::vector<Item> Build(int which) {
         for (int pass = 0; pass < 2; ++pass) {
             const bool want = pass == 0;
             if ((want && got == 0) || (!want && got == int(rows.size()))) continue;
-            v.push_back({Kind::Section, keep(want ? std::string(TL("Unlocked", "Desbloqueadas")) + "  ·  " + head
+            v.push_back({Kind::Section, keep(want ? std::string(head)
                                                   : std::string(TL("Locked", "Bloqueadas")))});
             for (const auto& r : rows) {
                 if ((r.earned >= 0) != want) continue;
@@ -2136,6 +2136,7 @@ void Draw() {
         if (tab == 0) up = TL("OPTIONS", "OPÇÕES");
         else if (tab == 1) up = TL("CONTROLS", "CONTROLE");
         else if (tab == 2) up = "EXTRAS";
+        else if (tab == 3) up = TL("ACHIEVEMENTS", "CONQUISTAS");
         else up = TL("ABOUT", "SOBRE");
         Text(dl, bold, 5.4f * u, ImVec2(px, py), Alpha(Amarelo, fade), up.c_str());
 
