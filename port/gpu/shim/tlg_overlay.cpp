@@ -1702,6 +1702,7 @@ std::vector<Item> Build(int which) {
                         "depois da mudança; reinicie o jogo para garantir."),
                      nullptr, nullptr, 0, &s.easter_eggs});
     } else if (which == 3) {
+#ifdef TLG_RENDERER_V2
         // steam-deck: os troféus do próprio jogo (48), lidos dos saves pelo upstream (tlg_trophies.cpp). Os textos
         // ficam em `texts` enquanto os itens desta montagem existem (o menu remonta a lista a cada quadro).
         static std::vector<std::string> texts;
@@ -1744,6 +1745,11 @@ std::vector<Item> Build(int which) {
                 v.push_back({Kind::Fixed, keep(r.name), keep(r.requirement), nullptr, nullptr, 0, nullptr, keep(when)});
             }
         }
+#else
+        v.push_back({Kind::Section, TL("Achievements", "Conquistas")});
+        v.push_back({Kind::Fixed, TL("Unavailable", "Indisponível"),
+                     TL("Trophies need renderer v2.", "Os troféus precisam do renderer v2."), nullptr, nullptr, 0, nullptr, ""});
+#endif
     } else {
         v.push_back({Kind::Section, "Deckport"});
         v.push_back({Kind::Fixed, "Deckport",
