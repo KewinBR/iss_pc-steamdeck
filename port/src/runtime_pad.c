@@ -1173,7 +1173,7 @@ static void sample_host(PadData *d) {
         static bool steam_prev, steam_paused, was_focused=true;
         static uint64_t steam_tap_until;
         const bool focused_now=tlggpu_window_focused()!=0;
-        const bool steam=g && SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_GUIDE);
+        const bool steam=g && g->button[SDL_GAMEPAD_BUTTON_GUIDE];
         if (((steam && !steam_prev) || (was_focused && !focused_now)) && !steam_paused) {
             steam_tap_until=now_us()+150000;
             steam_paused=true;
@@ -1184,7 +1184,7 @@ static void sample_host(PadData *d) {
         if (!focused_now) return;
         if (g && steam_paused) {
             for (size_t i=0;i<pad_map.count;++i)
-                if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) { steam_paused=false; break; }
+                if (snap_button(g,pad_map.entries[i].source)) { steam_paused=false; break; }
         }
     }
     if (g) {
